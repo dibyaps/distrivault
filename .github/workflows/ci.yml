@@ -52,13 +52,13 @@ jobs:
           sudo chown 0:0 certs/*.key
 
       - name: Generate ephemeral KMS_SEAL_KEY
-        run: echo "KMS_SEAL_KEY=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
+        run: echo "KMS_SEAL_KEY=$(openssl rand -hex 32)" > .env
 
       - name: Start 6-container cluster
         run: docker compose up -d --build
 
       - name: Run E2E persistence, node-crash, rekey, and bitrot tests
-        run: sudo -E ./scripts/test_e2e.sh
+        run: sudo ./scripts/test_e2e.sh
 
       - name: Dump container logs on failure
         if: failure()
