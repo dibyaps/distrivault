@@ -1,0 +1,131 @@
+services:
+  kms:
+    build: .
+    container_name: distrivault-kms
+    command: ["-mode=kms", "-addr=:8004", "-data=/data/kms"]
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      KMS_SEAL_KEY: "${KMS_SEAL_KEY:?set 64-char hex KMS_SEAL_KEY in .env or environment}"
+    ports:
+      - "8004:8004"
+    volumes:
+      - ./certs:/certs:ro,Z
+      - ./data/kms:/data/kms:Z
+    healthcheck:
+      test: ["CMD", "distrivault", "-healthcheck", "-addr=127.0.0.1:8004"]
+      interval: 3s
+      timeout: 2s
+      retries: 10
+
+  node1:
+    build: .
+    container_name: distrivault-node1
+    command: ["-mode=node", "-addr=:8001", "-data=/data/node1"]
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+      - ./certs:/certs:ro,Z
+      - ./data/node1:/data/node1:Z
+    healthcheck:
+      test: ["CMD", "distrivault", "-healthcheck", "-addr=127.0.0.1:8001"]
+      interval: 3s
+      timeout: 2s
+      retries: 10
+
+  node2:
+    build: .
+    container_name: distrivault-node2
+    command: ["-mode=node", "-addr=:8002", "-data=/data/node2"]
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+      - ./certs:/certs:ro,Z
+      - ./data/node2:/data/node2:Z
+    healthcheck:
+      test: ["CMD", "distrivault", "-healthcheck", "-addr=127.0.0.1:8002"]
+      interval: 3s
+      timeout: 2s
+      retries: 10
+
+  node3:
+    build: .
+    container_name: distrivault-node3
+    command: ["-mode=node", "-addr=:8003", "-data=/data/node3"]
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+      - ./certs:/certs:ro,Z
+      - ./data/node3:/data/node3:Z
+    healthcheck:
+      test: ["CMD", "distrivault", "-healthcheck", "-addr=127.0.0.1:8003"]
+      interval: 3s
+      timeout: 2s
+      retries: 10
+
+  coordinator:
+    build: .
+    container_name: distrivault-coordinator
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    command:
+      - "-mode=coordinator"
+      - "-addr=:8080"
+      - "-data=/data/coordinator"
+      - "-kms-url=https://kms:8004"
+      - "-nodes=https://node1:8001,https://node2:8002,https://node3:8003"
+      - "-quorum=2"
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./certs:/certs:ro,Z
+      - ./data/coordinator:/data/coordinator:Z
+    depends_on:
+      kms:
+        condition: service_healthy
+      node1:
+        condition: service_healthy
+      node2:
+        condition: service_healthy
+      node3:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "distrivault", "-healthcheck", "-addr=127.0.0.1:8080"]
+      interval: 3s
+      timeout: 2s
+      retries: 10
+
+  ui:
+    build: .
+    container_name: distrivault-ui
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    command:
+      - "-mode=ui"
+      - "-addr=:8090"
+      - "-ca=/certs/ca.crt"
+      - "-cert=/certs/client.crt"
+      - "-key=/certs/client.key"
+      - "-kms-url=https://kms:8004"
+      - "-coord-url=https://coordinator:8080"
+      - "-nodes=https://node1:8001,https://node2:8002,https://node3:8003"
+    ports:
+      - "127.0.0.1:8090:8090"
+    volumes:
+      - ./certs:/certs:ro,Z
+    depends_on:
+      coordinator:
+        condition: service_healthy

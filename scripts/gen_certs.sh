@@ -12,11 +12,16 @@ openssl req -x509 -new -nodes -key certs/ca.key -sha256 -days 365 \
 
 openssl genrsa -out certs/service.key 2048
 openssl req -new -key certs/service.key -subj "/CN=distrivault-service" -out certs/service.csr
-cat > certs/service.ext <<'EOF'
+SAN="DNS:localhost,DNS:kms,DNS:coordinator,DNS:node1,DNS:node2,DNS:node3,IP:127.0.0.1"
+if [[ -n "${EXTRA_SAN:-}" ]]; then
+  SAN="${SAN},${EXTRA_SAN}"
+fi
+
+cat > certs/service.ext <<EOF
 basicConstraints=CA:FALSE
 keyUsage=digitalSignature,keyEncipherment
 extendedKeyUsage=serverAuth,clientAuth
-subjectAltName=DNS:localhost,DNS:kms,DNS:coordinator,DNS:node1,DNS:node2,DNS:node3,IP:127.0.0.1
+subjectAltName=${SAN}
 EOF
 openssl x509 -req -in certs/service.csr -CA certs/ca.crt -CAkey certs/ca.key -CAcreateserial \
   -out certs/service.crt -days 365 -sha256 -extfile certs/service.ext
@@ -33,4 +38,4 @@ openssl x509 -req -in certs/client.csr -CA certs/ca.crt -CAkey certs/ca.key -CAc
   -out certs/client.crt -days 365 -sha256 -extfile certs/client.ext
 
 rm -f certs/*.csr certs/*.ext certs/*.srl
-chmod 644 certs/*.key
+chmod 600 certs/*.key

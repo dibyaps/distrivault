@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DistriVault — Live Test &amp; Benchmark Report</title>
+  <style>
+    :root {
+      --bg: #0b1020; --card: #131b31; --border: #243052;
+      --text: #e6edf7; --muted: #93a4c4; --ok: #22c55e; --bad: #ef4444; --acc: #38bdf8;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; padding: 28px 20px; background: var(--bg); color: var(--text);
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; line-height: 1.5;
+    }
+    .wrap { max-width: 1120px; margin: 0 auto; }
+    header { display: flex; justify-content: space-between; align-items: flex-end; flex-wrap: wrap; gap: 12px; margin-bottom: 24px; }
+    h1 { margin: 0; font-size: 1.75rem; }
+    .meta { color: var(--muted); font-size: 0.9rem; }
+    .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 14px; margin-bottom: 24px; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 16px 18px; }
+    .kpi-label { color: var(--muted); font-size: 0.8rem; text-transform: uppercase; letter-spacing: .05em; }
+    .kpi-val { font-size: 1.7rem; font-weight: 700; margin-top: 4px; }
+    .ok { color: var(--ok); }
+    .bad { color: var(--bad); }
+    .acc { color: var(--acc); }
+    .controls { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
+    input, select {
+      background: var(--card); color: var(--text); border: 1px solid var(--border);
+      border-radius: 8px; padding: 8px 12px; font-size: 0.9rem;
+    }
+    input { flex: 1; min-width: 220px; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { text-align: left; padding: 11px 12px; border-bottom: 1px solid var(--border); font-size: 0.9rem; vertical-align: top; }
+    th { color: var(--muted); font-weight: 600; font-size: 0.8rem; text-transform: uppercase; }
+    .badge {
+      display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 0.75rem; font-weight: 700;
+    }
+    .badge.pass { background: rgba(34,197,94,.15); color: var(--ok); }
+    .badge.fail { background: rgba(239,68,68,.15); color: var(--bad); }
+    .badge.cat { background: rgba(56,189,248,.14); color: var(--acc); }
+    code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.85em; }
+    pre { margin: 8px 0 0; padding: 12px; background: #090d1a; border-radius: 8px; overflow-x: auto; font-size: 0.84rem; color: #cbd5e1; }
+    .section-title { margin: 0 0 10px; font-size: 1.05rem; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <h1>DistriVault — Automated Test &amp; Benchmark Report</h1>
+        <div class="meta">Zero-Trust Distributed Encrypted Object Store (Go + mTLS 1.3 + AES-256-GCM)</div>
+      </div>
+      <div class="meta">
+        Commit: <code>{{COMMIT_SHA}}</code> &bull; Generated: {{GENERATED_AT}}
+      </div>
+    </header>
+
+    <section class="kpis">
+      <div class="card"><div class="kpi-label">Total Tests</div><div class="kpi-val">{{TOTAL_TESTS}}</div></div>
+      <div class="card"><div class="kpi-label">Passed</div><div class="kpi-val ok">{{PASSED_TESTS}}</div></div>
+      <div class="card"><div class="kpi-label">Failed</div><div class="kpi-val {{FAILED_CLASS}}">{{FAILED_TESTS}}</div></div>
+      <div class="card"><div class="kpi-label">Pass Rate</div><div class="kpi-val acc">{{PASS_RATE}}</div></div>
+      <div class="card"><div class="kpi-label">Race Detector</div><div class="kpi-val ok">-race ON</div></div>
+    </section>
+
+    <section class="card" style="margin-bottom: 24px;">
+      <h2 class="section-title">Microbenchmark (<code>sync.Pool</code> 4 MB Allocator)</h2>
+      <pre>{{BENCH_OUTPUT}}</pre>
+    </section>
+
+    <section class="card">
+      <div class="controls">
+        <input id="q" type="search" placeholder="Filter tests by name, package, or description..." oninput="render()" />
+        <select id="cat" onchange="render()">
+          <option value="">All Categories</option>
+        </select>
+        <select id="status" onchange="render()">
+          <option value="">All Statuses</option>
+          <option value="pass">PASS</option>
+          <option value="fail">FAIL</option>
+        </select>
+      </div>
+      <table>
+        <thead>
+          <tr><th>Status</th><th>Test</th><th>Package</th><th>Category</th><th>Duration</th><th>Description</th></tr>
+        </thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </section>
+  </div>
+
+  <script>
+    const TESTS = {{TESTS_JSON}};
+    const catSel = document.getElementById('cat');
+    [...new Set(TESTS.map(t => t.category))].sort().forEach(c => {
+      const opt = document.createElement('option');
+      opt.value = c; opt.textContent = c; catSel.appendChild(opt);
+    });
+    const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    function render() {
+      const q = document.getElementById('q').value.toLowerCase();
+      const cat = catSel.value;
+      const st = document.getElementById('status').value;
+      const filtered = TESTS.filter(t =>
+        (!cat || t.category === cat) &&
+        (!st || t.status === st) &&
+        (!q || (t.name + ' ' + t.package + ' ' + t.description).toLowerCase().includes(q))
+      );
+      document.getElementById('rows').innerHTML = filtered.map(t => `
+        <tr>
+          <td><span class="badge ${t.status === 'pass' ? 'pass' : 'fail'}">${esc(t.status.toUpperCase())}</span></td>
+          <td><code>${esc(t.name)}</code></td>
+          <td><code>${esc(t.package)}</code></td>
+          <td><span class="badge cat">${esc(t.category)}</span></td>
+          <td>${esc(t.elapsed)}</td>
+          <td>${esc(t.description)}</td>
+        </tr>
+      `).join('') || '<tr><td colspan="6" style="color:var(--muted)">No matching tests.</td></tr>';
+    }
+    render();
+  </script>
+</body>
+</html>

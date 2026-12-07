@@ -1,0 +1,70 @@
+{
+  "TestQuorumPutAndFailoverWithDeadAndCorruptNodes": {
+    "category": "Cluster & Quorum",
+    "description": "Verifies W=2 quorum writes succeed with 1 dead node and GET transparently fails over past dead and bitrot-corrupted replicas."
+  },
+  "TestMTLSRequiresAndVerifiesClientCert": {
+    "category": "mTLS & Auth",
+    "description": "Verifies TLS 1.3 RequireAndVerifyClientCert rejects unauthenticated clients and accepts valid CA-signed client certificates."
+  },
+  "TestEncryptDecryptRoundTrip": {
+    "category": "Cryptography",
+    "description": "Verifies 4 MB AES-256-GCM chunk encryption, AAD binding, and SHA-256 trailer round-trip integrity."
+  },
+  "TestDecryptRejectsBitrotAndTamper": {
+    "category": "Cryptography",
+    "description": "Verifies SHA-256 trailer and GCM authentication tag immediately reject 1-bit ciphertext/trailer corruption."
+  },
+  "TestDecryptRejectsCrossUploadAndReplay": {
+    "category": "Cryptography",
+    "description": "Verifies chunk AAD prevents cross-object, cross-upload_id, and chunk-index replay/swapping attacks."
+  },
+  "TestVaultSealAndReopen": {
+    "category": "KMS Vault",
+    "description": "Verifies kms.vault.enc seals with AES-256-GCM and persists KEKs cleanly across restarts."
+  },
+  "TestVaultTamperFailsClosed": {
+    "category": "KMS Vault",
+    "description": "Verifies wrong KMS_SEAL_KEY or tampered vault ciphertext fails closed on OpenVault."
+  },
+  "TestDEKWrapUnwrapAndAAD": {
+    "category": "KMS Vault",
+    "description": "Verifies per-object DEK wrapping/unwrapping enforces key-version AAD isolation."
+  },
+  "TestRotateKEKAndRewrap": {
+    "category": "KMS Vault",
+    "description": "Verifies KEK rotation (v1 -> v2) and O(1) DEK rewrapping without touching chunk data."
+  },
+  "TestChunkPoolGetPut": {
+    "category": "Memory Pool",
+    "description": "Verifies sync.Pool returns full 4 MB buffers and resets resliced capacities safely."
+  },
+  "TestRequireClientCN": {
+    "category": "mTLS & Auth",
+    "description": "Verifies CN-based RBAC blocks distrivault-client from KMS DEK routes while allowing distrivault-service."
+  },
+  "TestCoordinatorFullFlowAndRekey": {
+    "category": "Coordinator & E2E",
+    "description": "Verifies full streaming PUT, GET, prefix list, O(1) rekey, and DELETE across mTLS Coordinator, KMS, and 3 Nodes."
+  },
+  "TestKMSServerLoopbackMTLS": {
+    "category": "KMS Vault",
+    "description": "Verifies KMS HTTP server endpoints over loopback TLS 1.3 mTLS."
+  },
+  "TestUIObjectIDValidationAndAuditExclusion": {
+    "category": "Web UI Security",
+    "description": "Verifies UI proxy rejects invalid/XSS object IDs, excludes them from audit logs, escapes prefix queries, and sets Content-Disposition safely."
+  },
+  "TestValidateID": {
+    "category": "Storage",
+    "description": "Verifies ValidateID rejects path traversal (., .., slashes) and oversized IDs."
+  },
+  "TestChunkStorePutGet": {
+    "category": "Storage",
+    "description": "Verifies atomic .blk chunk persistence (temp -> Sync -> Close -> Rename) and retrieval."
+  },
+  "TestBoltMetadataStoreCRUDAndPrefix": {
+    "category": "Storage",
+    "description": "Verifies bbolt Manifest CRUD operations and B+Tree Cursor.Seek prefix range scans."
+  }
+}

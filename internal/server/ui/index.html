@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>DistriVault — Cluster &amp; KMS Console</title>
+<style>
+  :root { --bg: #0f172a; --card: #1e293b; --border: #334155; --text: #f1f5f9; --muted: #94a3b8; --accent: #38bdf8; --ok: #22c55e; --bad: #ef4444; --warn: #f59e0b; }
+  * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+  body { margin: 0; background: var(--bg); color: var(--text); padding: 24px; }
+  .wrap { max-width: 1140px; margin: 0 auto; display: grid; gap: 20px; }
+  header { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border); padding-bottom: 12px; }
+  h1 { margin: 0; font-size: 1.4rem; letter-spacing: -0.02em; }
+  .sub { color: var(--muted); font-size: 0.85rem; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 16px; }
+  .card h2 { margin: 0 0 12px; font-size: 1rem; color: var(--accent); }
+  .node { background: #0f172a80; border: 1px solid var(--border); border-radius: 8px; padding: 12px; }
+  .row { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .badge { font-size: 0.75rem; padding: 2px 8px; border-radius: 999px; font-weight: 600; display: inline-block; }
+  .ok { background: #14532d; color: #86efac; }
+  .down { background: #7f1d1d; color: #fca5a5; }
+  .ver { background: #1e3a8a; color: #93c5fd; }
+  .retired { background: #334155; color: #cbd5e1; }
+  button { background: var(--accent); color: #0f172a; border: none; border-radius: 6px; padding: 7px 12px; font-weight: 600; cursor: pointer; font-size: 0.85rem; }
+  button:hover { opacity: 0.9; }
+  button.sec { background: #334155; color: var(--text); }
+  button.warn { background: var(--warn); color: #0f172a; }
+  button.del { background: var(--bad); color: #fff; }
+  input[type="text"], input[type="file"] { background: #0f172a; color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 7px 10px; font-size: 0.85rem; }
+  table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
+  th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid var(--border); }
+  th { color: var(--muted); font-weight: 600; }
+  code { font-family: ui-monospace, monospace; font-size: 0.82rem; color: #cbd5e1; }
+  #alert { display: none; padding: 12px 16px; border-radius: 8px; font-size: 0.9rem; font-weight: 500; justify-content: space-between; align-items: center; }
+  #alert.show { display: flex; }
+  #alert.info { background: #14532d; border: 1px solid #22c55e; color: #dcfce7; }
+  #alert.err { background: #7f1d1d; border: 1px solid #ef4444; color: #fee2e2; }
+  .prog-wrap { display: none; margin-top: 12px; background: #0f172a; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; height: 22px; position: relative; }
+  .prog-wrap.show { display: block; }
+  .prog-bar { height: 100%; width: 0%; background: var(--accent); transition: width 0.15s ease; }
+  .prog-txt { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 0.78rem; font-weight: 600; color: #f8fafc; text-shadow: 0 1px 2px #000; }
+  button:disabled { opacity: 0.45; cursor: not-allowed; }
+  .scroll-box { max-height: 240px; overflow-y: auto; border: 1px solid var(--border); border-radius: 6px; }
+  .scroll-box thead th { position: sticky; top: 0; background: var(--card); z-index: 1; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>DistriVault Console</h1>
+      <div class="sub">Zero-Trust Encrypted Object Store &bull; mTLS 1.3 &bull; AES-256-GCM + bbolt</div>
+    </div>
+    <button class="sec" onclick="refreshAll()">Refresh All</button>
+  </header>
+
+  <div id="alert">
+    <span id="alert-msg"></span>
+    <button class="sec" style="padding:3px 8px" onclick="hideAlert()">Dismiss</button>
+  </div>
+
+  <section class="card">
+    <h2>Cluster Health &amp; Storage Nodes</h2>
+    <div id="nodes" class="grid"></div>
+  </section>
+
+  <section class="card">
+    <div class="row" style="margin-bottom:12px">
+      <div>
+        <h2 style="margin-bottom:4px">KMS Vault &amp; Master Keys (KEK Ring)</h2>
+        <div id="kms-summary" class="sub">Loading KMS status...</div>
+      </div>
+      <button class="warn" onclick="rotateKEK()">Rotate Master Key (KEK)</button>
+    </div>
+    <div class="scroll-box">
+      <table>
+        <thead>
+          <tr><th>Key Version</th><th>Algorithm</th><th>Status</th><th>Role</th></tr>
+        </thead>
+        <tbody id="kms-rows"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Upload &amp; Encrypt Object</h2>
+    <div class="row">
+      <input type="file" id="file-input" onchange="fillID()" />
+      <input type="text" id="obj-id" placeholder="object-id (max 128 chars)" size="28" maxlength="128" />
+      <button id="upload-btn" onclick="uploadObj()">Upload &amp; Encrypt</button>
+    </div>
+    <div id="prog-wrap" class="prog-wrap">
+      <div id="prog-bar" class="prog-bar"></div>
+      <div id="prog-txt" class="prog-txt">0%</div>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="row" style="margin-bottom:10px">
+      <h2 style="margin:0">Stored Encrypted Objects</h2>
+      <input type="text" id="prefix" placeholder="Filter prefix..." oninput="loadObjects()" />
+    </div>
+    <table>
+      <thead>
+        <tr><th>Object ID</th><th>Upload ID</th><th>KEK</th><th>Chunks</th><th>Size</th><th>Actions</th></tr>
+      </thead>
+      <tbody id="obj-rows"></tbody>
+    </table>
+  </section>
+
+  <section class="card">
+    <div class="row" style="margin-bottom:10px">
+      <h2 style="margin:0">Audit Log (Recent Operations)</h2>
+      <button class="sec" onclick="window.location='/api/audit/download'">Download Audit Log</button>
+    </div>
+    <div class="scroll-box">
+      <table>
+        <thead>
+          <tr><th>Time</th><th>Action</th><th>Target</th><th>HTTP Status</th><th>Latency</th></tr>
+        </thead>
+        <tbody id="audit-rows"></tbody>
+      </table>
+    </div>
+  </section>
+</div>
+
+<script>
+let activeKEK = '';
+const showAlert = (msg, err=false) => {
+  const el = document.getElementById('alert');
+  el.className = 'show ' + (err ? 'err' : 'info');
+  document.getElementById('alert-msg').textContent = msg;
+};
+const hideAlert = () => { document.getElementById('alert').className = ''; };
+
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({
+  '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+}[c]));
+
+const fmtBytes = b => {
+  if (b < 1024) return b + ' B';
+  if (b < 1048576) return (b/1024).toFixed(1) + ' KB';
+  return (b/1048576).toFixed(2) + ' MB';
+};
+
+function fillID() {
+  const f = document.getElementById('file-input').files[0];
+  if (!f) return;
+  let clean = f.name.replace(/[^a-zA-Z0-9._-]/g, '_');
+  if (clean.length > 96) {
+    const dot = clean.lastIndexOf('.');
+    const ext = dot > 0 && clean.length - dot <= 16 ? clean.slice(dot) : '';
+    clean = clean.slice(0, 96 - ext.length) + ext;
+  }
+  document.getElementById('obj-id').value = clean;
+}
+
+async function loadCluster() {
+  const r = await fetch('/api/cluster');
+  const d = await r.json();
+  document.getElementById('nodes').innerHTML = d.services.map(s => `
+    <div class="node">
+      <div class="row"><strong>${esc(s.name)}</strong><span class="badge ${s.healthy ? 'ok' : 'down'}">${s.healthy ? 'healthy' : 'down'}</span></div>
+      <div class="sub" style="margin-top:6px">${esc(s.detail)}</div>
+    </div>
+  `).join('');
+
+  const k = d.kms || {};
+  activeKEK = k.active_key_id || '';
+  const versions = k.versions || [];
+  document.getElementById('kms-summary').textContent = k.active_key_id
+    ? `Active KEK: ${k.active_key_id} • Total KEKs in sealed kms.vault.enc: ${k.total_keys}`
+    : 'KMS unreachable';
+  document.getElementById('kms-rows').innerHTML = versions.length
+    ? versions.map(v => {
+        const active = v === k.active_key_id;
+        return `<tr>
+          <td><code>${esc(v)}</code></td>
+          <td>AES-256-GCM</td>
+          <td><span class="badge ${active ? 'ok' : 'retired'}">${active ? 'ACTIVE' : 'RETIRED'}</span></td>
+          <td class="sub">${active ? 'Wraps new DEKs & rekeys' : 'Unwraps / rewraps legacy DEKs'}</td>
+        </tr>`;
+      }).join('')
+    : '<tr><td colspan="4" class="sub">No KEK data available.</td></tr>';
+}
+
+async function loadObjects() {
+  const pfx = encodeURIComponent(document.getElementById('prefix').value || '');
+  const r = await fetch('/api/objects?prefix=' + pfx);
+  const list = (await r.json()) || [];
+  const tbody = document.getElementById('obj-rows');
+  if (!list.length) {
+    tbody.innerHTML = '<tr><td colspan="6" class="sub">No objects stored yet.</td></tr>';
+    return;
+  }
+  tbody.innerHTML = list.map(m => {
+    const upToDate = activeKEK && m.key_version === activeKEK;
+    const rekeyLabel = upToDate ? 'Up to date' : `Rekey &rarr; ${esc(activeKEK || 'active')}`;
+    const safeID = esc(m.object_id);
+    return `
+    <tr>
+      <td><code>${safeID}</code></td>
+      <td><code>${esc(m.upload_id)}</code></td>
+      <td><span class="badge ver">${esc(m.key_version)}</span></td>
+      <td>${esc(m.total_chunks)}</td>
+      <td>${esc(fmtBytes(m.total_bytes))}</td>
+      <td>
+        <div class="row" style="flex-wrap:nowrap">
+          <button onclick="downloadObj('${safeID}')">Download</button>
+          <button class="warn" ${upToDate ? 'disabled' : ''} onclick="rekeyObj('${safeID}')">${rekeyLabel}</button>
+          <button class="del" onclick="deleteObj('${safeID}')">Delete</button>
+        </div>
+      </td>
+    </tr>
+  `;
+  }).join('');
+}
+
+async function loadAudit() {
+  const r = await fetch('/api/audit');
+  const list = (await r.json()) || [];
+  const tbody = document.getElementById('audit-rows');
+  if (!list.length) {
+    tbody.innerHTML = '<tr><td colspan="5" class="sub">No operations recorded yet.</td></tr>';
+    return;
+  }
+  tbody.innerHTML = list.map(a => `
+    <tr>
+      <td><code>${esc(a.time)}</code></td>
+      <td><strong>${esc(a.action)}</strong></td>
+      <td><code>${esc(a.target)}</code></td>
+      <td><span class="badge ${a.status < 400 ? 'ok' : 'down'}">${esc(a.status)}</span></td>
+      <td>${esc(a.latency_ms)} ms</td>
+    </tr>
+  `).join('');
+}
+
+function downloadObj(id) {
+  showAlert('Downloading & decrypting ' + id + '...');
+  window.location = '/api/objects/' + encodeURIComponent(id);
+  setTimeout(loadAudit, 600);
+}
+
+function uploadObj() {
+  const f = document.getElementById('file-input').files[0];
+  const id = document.getElementById('obj-id').value.trim();
+  if (!f || !id) return showAlert('Pick a file and enter an object ID.', true);
+  if (id.length > 128) return showAlert('Object ID must be <= 128 characters.', true);
+
+  const btn = document.getElementById('upload-btn');
+  const wrap = document.getElementById('prog-wrap');
+  const bar = document.getElementById('prog-bar');
+  const txt = document.getElementById('prog-txt');
+
+  btn.disabled = true;
+  btn.textContent = 'Encrypting & Uploading...';
+  wrap.className = 'prog-wrap show';
+  bar.style.width = '0%';
+  txt.textContent = '0%';
+  showAlert(`Streaming ${id} (${fmtBytes(f.size)})...`);
+
+  const xhr = new XMLHttpRequest();
+  xhr.open('PUT', '/api/objects/' + encodeURIComponent(id));
+  xhr.upload.onprogress = e => {
+    if (!e.lengthComputable) return;
+    const pct = Math.round((e.loaded / e.total) * 100);
+    bar.style.width = pct + '%';
+    txt.textContent = pct < 100
+      ? `${pct}% (${fmtBytes(e.loaded)} / ${fmtBytes(e.total)})`
+      : '100% — Encrypting & replicating to quorum...';
+  };
+  xhr.onload = () => {
+    btn.disabled = false;
+    btn.textContent = 'Upload & Encrypt';
+    wrap.className = 'prog-wrap';
+    if (xhr.status >= 200 && xhr.status < 300) {
+      document.getElementById('file-input').value = '';
+      document.getElementById('obj-id').value = '';
+      showAlert(`Uploaded & encrypted ${id} across quorum nodes!`);
+      refreshAll();
+    } else {
+      showAlert(xhr.responseText || `Upload failed (${xhr.status})`, true);
+      loadAudit();
+    }
+  };
+  xhr.onerror = () => {
+    btn.disabled = false;
+    btn.textContent = 'Upload & Encrypt';
+    wrap.className = 'prog-wrap';
+    showAlert('Network error during upload.', true);
+    loadAudit();
+  };
+  xhr.send(f);
+}
+
+async function rotateKEK() {
+  const r = await fetch('/api/kms/rotate', { method: 'POST' });
+  if (!r.ok) { showAlert(await r.text(), true); return loadAudit(); }
+  const d = await r.json();
+  showAlert('Rotated active Master Key (KEK) to ' + d.active_key_id + '. Existing chunks remain readable without re-encryption.');
+  refreshAll();
+}
+
+async function rekeyObj(id) {
+  const r = await fetch('/api/objects/' + encodeURIComponent(id) + '/rekey', { method: 'POST' });
+  if (!r.ok) { showAlert(await r.text(), true); return loadAudit(); }
+  const d = await r.json();
+  showAlert(`O(1) rekeyed ${id} -> ${d.key_version} (zero chunk I/O!).`);
+  refreshAll();
+}
+
+async function deleteObj(id) {
+  const r = await fetch('/api/objects/' + encodeURIComponent(id), { method: 'DELETE' });
+  if (!r.ok) { showAlert(await r.text(), true); return loadAudit(); }
+  showAlert('Deleted ' + id + ' and purged chunks from storage nodes.');
+  refreshAll();
+}
+
+async function refreshAll() { await loadCluster(); await loadObjects(); await loadAudit(); }
+refreshAll();
+</script>
+</body>
+</html>

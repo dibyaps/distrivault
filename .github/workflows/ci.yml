@@ -1,0 +1,119 @@
+name: CI & Publish
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27"
+
+      - name: Check formatting
+        run: test -z "$(gofmt -l cmd/ internal/)"
+
+      - name: Vet & Race Tests (with JSON Report)
+        run: |
+          mkdir -p reports
+          go vet ./...
+          go test -v -race -json ./... | tee reports/test_events.json >/dev/null
+          go test -v -race ./...
+
+      - name: Pool Microbenchmark & Generate HTML Report
+        run: |
+          go test -bench=. -benchmem ./internal/pool/... | tee reports/bench_pool.txt
+          python3 scripts/generate_report.py
+
+      - name: Upload HTML Report Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-report
+          path: reports/
+
+      - name: Build static binary
+        run: CGO_ENABLED=0 go build -trimpath -o /tmp/distrivault ./cmd/distrivault
+
+  e2e:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Generate mTLS certs
+        run: ./scripts/gen_certs.sh
+
+      - name: Generate ephemeral KMS_SEAL_KEY
+        run: echo "KMS_SEAL_KEY=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
+
+      - name: Start 6-container cluster
+        run: docker compose up -d --build
+
+      - name: Run E2E persistence, node-crash, rekey, and bitrot tests
+        run: ./scripts/test_e2e.sh
+
+      - name: Teardown cluster
+        if: always()
+        run: docker compose down -v
+
+  publish:
+    needs: [test, e2e]
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: |
+            ghcr.io/${{ github.repository }}:latest
+            ghcr.io/${{ github.repository }}:${{ github.sha }}
+
+  pages:
+    needs: [test, e2e]
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Download HTML Report Artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: test-report
+          path: reports/
+
+      - name: Configure Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages Artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: reports/
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sort"
 	"sync"
 )
 
@@ -259,4 +260,17 @@ func (v *Vault) RewrapDEK(oldVersion string, oldWrapped []byte) (newVersion stri
 		return "", nil, err
 	}
 	return newVersion, newWrapped, nil
+}
+
+// Status returns the active KEK version and all known KEK version IDs (no key material).
+func (v *Vault) Status() (activeKeyID string, versions []string) {
+	v.mu.RLock()
+	defer v.mu.RUnlock()
+
+	versions = make([]string, 0, len(v.keys))
+	for k := range v.keys {
+		versions = append(versions, k)
+	}
+	sort.Strings(versions)
+	return v.activeKeyID, versions
 }
