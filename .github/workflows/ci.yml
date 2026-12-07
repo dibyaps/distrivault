@@ -49,7 +49,8 @@ jobs:
       - name: Generate mTLS certs
         run: |
           ./scripts/gen_certs.sh
-          sudo chown 0:0 certs/*.key
+          sudo chown 0:0 certs/ca.key certs/service.key
+          chmod 644 certs/client.key
 
       - name: Generate ephemeral KMS_SEAL_KEY
         run: echo "KMS_SEAL_KEY=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
