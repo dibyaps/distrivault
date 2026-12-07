@@ -47,7 +47,9 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Generate mTLS certs
-        run: ./scripts/gen_certs.sh
+        run: |
+          ./scripts/gen_certs.sh
+          sudo chown 0:0 certs/*.key
 
       - name: Generate ephemeral KMS_SEAL_KEY
         run: echo "KMS_SEAL_KEY=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
@@ -57,6 +59,10 @@ jobs:
 
       - name: Run E2E persistence, node-crash, rekey, and bitrot tests
         run: ./scripts/test_e2e.sh
+
+      - name: Dump container logs on failure
+        if: failure()
+        run: docker compose logs --tail=50
 
       - name: Teardown cluster
         if: always()
